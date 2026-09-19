@@ -32,7 +32,7 @@ impl MergeFunction for MergeRoaringBitmaps {
         } else {
             let merged = values
                 .iter()
-                .map(AsRef::as_ref)
+                .map(|v| v.as_ref() as &[u8])
                 .map(RoaringBitmap::deserialize_from)
                 .map(StdResult::unwrap)
                 .reduce(|a, b| a | b)

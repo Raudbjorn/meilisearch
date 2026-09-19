@@ -1,39 +1,43 @@
 [package]
 name = "meilisearch-lib"
-version.workspace = true
-edition.workspace = true
-authors.workspace = true
-homepage.workspace = true
-description = "Embedded Meilisearch library for direct Rust integration"
-license.workspace = true
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = []
+surrealdb = ["dep:surrealdb", "dep:tokio"]
 
 [dependencies]
-# Workspace crates
-index-scheduler = { path = "../index-scheduler" }
 meilisearch-types = { path = "../meilisearch-types" }
-meilisearch-auth = { path = "../meilisearch-auth" }
 milli = { path = "../milli" }
 file-store = { path = "../file-store" }
-http-client = { path = "../http-client" }
 
-# External
-tokio = { version = "1", features = ["sync", "time", "fs"] }
-tokio-stream = "0.1"
-futures = "0.3"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = "2"
-tracing = "0.1"
-uuid = { version = "1", features = ["v4"] }
-time = { version = "0.3", features = ["serde"] }
-async-trait = "0.1"
-reqwest = { version = "0.12", features = ["json", "stream"] }
-reqwest-eventsource = "0.6"
-liquid = "0.26"
+indexmap = { version = "2", features = ["serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+uuid = { version = "1.11", features = ["v4"] }
+tempfile = "3.15"
+time = { version = "0.3", features = ["serde-well-known"] }
 roaring = "0.10"
-byte-unit = "5"
+crossbeam-channel = "0.5"
+rayon = "1.10"
+log = "0.4"
+anyhow = "1.0"
+http-client = { path = "../http-client" }
+bumpalo = "3.16"
+fst = "0.4"
+
+# Query preprocessing
+symspell = "0.4"
+strsim = "0.11"
+toml = "0.8"
+tracing = "0.1"
+
+# Optional SurrealDB support
+surrealdb = { version = "2.2", features = ["kv-mem", "kv-rocksdb"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "sync"], optional = true }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["full", "test-util"] }
-tempfile = "3"
-mock-server = { path = "../mock-server" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tempfile = "3.15"

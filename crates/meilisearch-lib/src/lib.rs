@@ -1,183 +1,98 @@
-// Allow large error types since we wrap milli::Error and index_scheduler::Error
-// which have large variants that we can't control
-#![allow(clippy::result_large_err)]
-
-//! # meilisearch-lib
+//! Embedded Meilisearch library for Rust applications.
 //!
-//! Embedded Meilisearch library for direct Rust integration.
+//! `meilisearch-lib` provides an SDK-style interface for creating, managing, and
+//! searching Meilisearch indexes directly within a Rust process -- no separate
+//! server required. It wraps the [`milli`] engine and exposes types that mirror
+//! the Meilisearch HTTP API (camelCase JSON serialization included).
 //!
-//! This crate provides a Rust API for interacting with Meilisearch without going
-//! through the HTTP server. It wraps the `index-scheduler` crate and provides
-//! an ergonomic interface for building search-powered applications entirely in Rust.
+//! # Quick start
 //!
-//! ## Features
+//! ```no_run
+//! use meilisearch_lib::{Meilisearch, MeilisearchOptions, SearchQuery, Settings};
 //!
-//! - **Index Management**: Create, delete, list, and manage indexes
-//! - **Document Operations**: Add, update, delete, and retrieve documents
-//! - **Hybrid Search**: Combine keyword and semantic (vector) search
-//! - **Task Management**: Monitor asynchronous operations with task polling
-//! - **Settings Management**: Configure searchable attributes, embedders, and more
-//! - **Chat Completions**: RAG pipeline with OpenAI, Anthropic, and other LLM providers
-//! - **Thread-Safe**: `Send + Sync` implementation for concurrent access
+//! // Open (or create) a database on disk
+//! let meili = Meilisearch::new(MeilisearchOptions::default())?;
 //!
-//! ## Quick Start
+//! // Create an index with a primary key
+//! let index = meili.create_index("movies", Some("id"))?;
 //!
-//! ```rust,ignore
-//! use meilisearch_lib::{MeilisearchLib, Config};
-//! use serde_json::json;
+//! // Configure index settings
+//! let settings = Settings::new()
+//!     .with_searchable_attributes(vec!["title".into(), "overview".into()])
+//!     .with_filterable_attributes(vec!["genre".into(), "year".into()]);
+//! index.update_settings(&settings)?;
 //!
-//! fn main() -> Result<(), meilisearch_lib::Error> {
-//!     // 1. Create an embedded instance
-//!     let meili = MeilisearchLib::new(
-//!         Config::builder()
-//!             .db_path("/tmp/meilisearch-data")
-//!             .build()?
-//!     )?;
+//! // Add documents
+//! let docs = vec![serde_json::json!({
+//!     "id": 1,
+//!     "title": "Interstellar",
+//!     "overview": "A team of explorers travel through a wormhole in space.",
+//!     "genre": "Sci-Fi",
+//!     "year": 2014
+//! })];
+//! index.add_documents(docs, None)?;
 //!
-//!     // 2. Create an index
-//!     let task = meili.create_index("movies", Some("id".to_string()))?;
-//!     meili.wait_for_task(task.uid, None)?;
-//!
-//!     // 3. Add documents
-//!     let docs = vec![
-//!         json!({"id": 1, "title": "The Matrix", "genre": "sci-fi"}),
-//!         json!({"id": 2, "title": "Inception", "genre": "sci-fi"}),
-//!     ];
-//!     let task = meili.add_documents("movies", docs, None)?;
-//!     meili.wait_for_task(task.uid, None)?;
-//!
-//!     // 4. Search
-//!     let results = meili.search("movies", meilisearch_lib::SearchQuery::new("matrix"))?;
-//!     for hit in results.hits {
-//!         println!("Found: {}", hit.document);
-//!     }
-//!
-//!     // 5. Cleanup
-//!     meili.shutdown()?;
-//!     Ok(())
-//! }
+//! // Search
+//! let result = index.search(&SearchQuery::new("wormhole"))?;
+//! # Ok::<(), meilisearch_lib::Error>(())
 //! ```
 //!
-//! ## Hybrid Search
+//! # Modules
 //!
-//! Combine keyword and semantic search for better results:
-//!
-//! ```rust,ignore
-//! use meilisearch_lib::{SearchQuery, HybridQuery};
-//! use serde_json::json;
-//!
-//! // First, configure an embedder for semantic search
-//! let embedders = json!({
-//!     "default": {
-//!         "source": "openAi",
-//!         "apiKey": "sk-...",
-//!         "model": "text-embedding-3-small",
-//!         "documentTemplate": "A movie titled '{{doc.title}}'"
-//!     }
-//! });
-//! meili.update_embedders("movies", embedders)?;
-//!
-//! // Then use hybrid search
-//! let query = SearchQuery::new("futuristic action")
-//!     .with_hybrid(HybridQuery::new(0.7)); // 70% semantic, 30% keyword
-//!
-//! let results = meili.search("movies", query)?;
-//! ```
-//!
-//! ## Chat Completions (RAG)
-//!
-//! Use Meilisearch as the retrieval backend for LLM-powered chat:
-//!
-//! ```rust,ignore
-//! use meilisearch_lib::{ChatConfig, ChatSource, ChatRequest, Message, ChatPrompts};
-//! use std::collections::HashMap;
-//!
-//! // Configure the LLM provider
-//! let chat_config = ChatConfig {
-//!     source: ChatSource::OpenAi,
-//!     api_key: "sk-...".to_string(),
-//!     base_url: None,
-//!     model: "gpt-4".to_string(),
-//!     org_id: None,
-//!     project_id: None,
-//!     api_version: None,
-//!     deployment_id: None,
-//!     prompts: ChatPrompts::default(),
-//!     index_configs: HashMap::new(),
-//! };
-//! meili.set_chat_config(Some(chat_config));
-//!
-//! // Send a chat request
-//! let response = meili.chat_completion(ChatRequest {
-//!     messages: vec![Message::user("What sci-fi movies do you have?")],
-//!     index_uid: "movies".to_string(),
-//!     stream: false,
-//! }).await?;
-//!
-//! println!("Response: {}", response.content);
-//! println!("Sources: {:?}", response.sources);
-//! ```
-//!
-//! ## Error Handling
-//!
-//! All operations return `Result<T, meilisearch_lib::Error>`. The error type
-//! provides detailed information including HTTP-compatible error codes:
-//!
-//! ```rust,ignore
-//! match meili.get_index("nonexistent") {
-//!     Ok(index) => println!("Found: {}", index.uid),
-//!     Err(meilisearch_lib::Error::IndexNotFound(uid)) => {
-//!         println!("Index '{}' not found (404)", uid);
-//!     }
-//!     Err(e) => {
-//!         println!("Error: {} (status {})", e, e.status_code());
-//!     }
-//! }
-//! ```
-//!
-//! ## Module Overview
-//!
-//! - [`MeilisearchLib`]: Main client for all operations
-//! - [`Config`] / [`ConfigBuilder`]: Configuration for the embedded instance
-//! - [`Error`]: Unified error type with error codes
-//! - [`SearchQuery`] / [`SearchResult`]: Search request and response types
-//! - [`HybridQuery`]: Configuration for hybrid (keyword + semantic) search
-//! - [`TaskView`] / [`TaskStatus`]: Task monitoring types
-//! - [`Settings`]: Index settings configuration
-//! - [`ChatConfig`] / [`ChatRequest`] / [`ChatResponse`]: Chat completion types
+//! | Module | Purpose |
+//! |--------|---------|
+//! | [`meilisearch`] | Top-level engine handle (`Meilisearch`) for managing indexes |
+//! | [`index`] | Per-index operations: documents, search, settings |
+//! | [`search`] | Query and result types (`SearchQuery`, `SearchResult`, etc.) |
+//! | [`settings`] | Index configuration (`Settings`, `EmbedderSettings`, etc.) |
+//! | [`error`] | Error and `Result` types |
+//! | [`options`] | Engine configuration (`MeilisearchOptions`) |
+//! | [`preprocessing`] | Query preprocessing pipeline (typo correction, synonyms) |
+//! | [`rag`] | Retrieval-augmented generation pipeline |
+//! | [`vector`] | External vector store abstraction |
 
-mod chat;
-mod client;
-mod config;
-mod error;
-mod indexes;
-mod tasks;
+pub mod error;
+pub mod index;
+pub mod meilisearch;
+pub mod options;
+pub mod preprocessing;
+pub mod rag;
+pub mod search;
+pub mod settings;
+pub mod vector;
 
-// Re-exports
-pub use client::{Health, MeilisearchLib};
-pub use config::{Config, ConfigBuilder};
-pub use error::Error;
+pub use error::{Error, Result};
+pub use index::{DocumentsResult, Index};
+pub use meilisearch::{
+    DumpInfo, ExperimentalFeatures, GlobalStats, HealthStatus, IndexInfo, IndexStats, Meilisearch,
+    VersionInfo,
+};
+pub use options::MeilisearchOptions;
+pub use preprocessing::{
+    build_default_ttrpg_synonyms, CorrectionRecord, ExpandedQuery, ExpansionInfo, PipelineConfig,
+    PreprocessingResult, ProcessedQuery, QueryPipeline, QueryPipelineBuilder, SynonymConfig,
+    SynonymMap, SynonymType, TypoConfig, TypoCorrector,
+};
+pub use search::{
+    ComputedFacets, FacetHit, FacetSearchQuery, FacetSearchResult, FacetStats,
+    FederatedMultiSearchQuery, FederatedSearchResult, Federation, FederationOptions,
+    GetDocumentsOptions, HitsInfo, HybridQuery, HybridSearchQuery, HybridSearchResult,
+    MatchBounds, MatchingStrategy, MergeFacets, MultiSearchQuery, MultiSearchResult,
+    SearchHit, SearchQuery, SearchResult, SearchResultWithIndex, SimilarQuery, SimilarResult,
+};
+pub use settings::{
+    EmbedderSettings, EmbedderSource, FacetValuesSort, FacetingSettings, LocalizedAttributeRule,
+    MinWordSizeForTypos, PaginationSettings, ProximityPrecision, Settings, TypoToleranceSettings,
+};
+pub use vector::{NoOpVectorStore, VectorStore};
 
-// Index-related exports
-pub use indexes::{IndexStats, IndexView};
+#[cfg(feature = "surrealdb")]
+pub use vector::{SurrealDbVectorStore, SurrealDbVectorStoreConfig};
 
-// Search-related exports
-pub use indexes::search::{HitsInfo, HybridQuery, SearchHit, SearchQuery, SearchResult};
-
-// Task-related exports
-pub use tasks::{TaskError, TaskView};
-
-// Chat-related exports
-pub use chat::completions::{ChatChunk, ChatRequest, ChatResponse, Message, Role, Usage};
-pub use chat::config::{ChatConfig, ChatIndexConfig, ChatPrompts, ChatSearchParams, ChatSource};
-
-// Re-export useful types from meilisearch_types
-pub use meilisearch_types::tasks::{Kind as TaskKind, Status as TaskStatus};
-
-// Settings types
-pub use indexes::settings::{Checked, SecretPolicy, SettingEmbeddingSettings, Unchecked};
-pub use meilisearch_types::milli::update::Setting;
-pub use meilisearch_types::settings::Settings;
-
-/// Library version
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+// Re-export key RAG types at the crate root for convenience
+pub use rag::{
+    Embedder, Generator, RagPipeline, RagPipelineBuilder, RagResponse, Reranker,
+    RetrievalQuery, RetrievalResult, Retriever, SearchType,
+};
+// Alias to avoid conflict with preprocessing::PipelineConfig
+pub use rag::PipelineConfig as RagPipelineConfig;
