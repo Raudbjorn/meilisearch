@@ -4458,6 +4458,7 @@ dependencies = [
 name = "meilisearch-lib"
 version = "1.34.2"
 dependencies = [
+ "async-openai",
  "async-trait",
  "byte-unit",
  "file-store",

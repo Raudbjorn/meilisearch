@@ -88,6 +88,28 @@ pub enum Error {
     /// Internal error for unexpected conditions.
     #[error("internal error: {0}")]
     Internal(String),
+
+    // Tool-related errors
+
+    /// The configured chat provider does not support tool calling.
+    #[error("the configured chat provider does not support tool calling")]
+    ToolsNotSupported,
+
+    /// A tool's JSON schema is malformed or invalid.
+    #[error("invalid tool schema: {details}")]
+    InvalidToolSchema { details: String },
+
+    /// Failed to parse tool call arguments from LLM response.
+    #[error("failed to parse tool call arguments: {details}")]
+    ToolCallParseFailed { details: String },
+
+    /// The tool execution loop exceeded the maximum iteration limit.
+    #[error("tool execution exceeded maximum iterations ({limit})")]
+    MaxIterationsExceeded { limit: u32 },
+
+    /// A tool executor returned an error during execution.
+    #[error("tool `{tool}` execution failed: {message}")]
+    ToolExecutionFailed { tool: String, message: String },
 }
 
 impl Error {
@@ -109,6 +131,26 @@ impl Error {
     /// Creates a new chat provider error.
     pub fn chat_provider(msg: impl Into<String>) -> Self {
         Self::ChatProvider(msg.into())
+    }
+
+    /// Creates an invalid tool schema error.
+    pub fn invalid_tool_schema(details: impl Into<String>) -> Self {
+        Self::InvalidToolSchema { details: details.into() }
+    }
+
+    /// Creates a tool call parse failure error.
+    pub fn tool_call_parse_failed(details: impl Into<String>) -> Self {
+        Self::ToolCallParseFailed { details: details.into() }
+    }
+
+    /// Creates a max iterations exceeded error.
+    pub fn max_iterations_exceeded(limit: u32) -> Self {
+        Self::MaxIterationsExceeded { limit }
+    }
+
+    /// Creates a tool execution failed error.
+    pub fn tool_execution_failed(tool: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::ToolExecutionFailed { tool: tool.into(), message: message.into() }
     }
 
     /// Returns the error code for this error.
@@ -160,6 +202,13 @@ impl ErrorCode for Error {
 
             // JSON errors are typically bad requests
             Error::Json(_) => Code::BadRequest,
+
+            // Tool-related errors
+            Error::ToolsNotSupported => Code::BadRequest,
+            Error::InvalidToolSchema { .. } => Code::BadRequest,
+            Error::ToolCallParseFailed { .. } => Code::Internal,
+            Error::MaxIterationsExceeded { .. } => Code::Internal,
+            Error::ToolExecutionFailed { .. } => Code::Internal,
         }
     }
 }
@@ -307,5 +356,62 @@ mod tests {
 
         assert_eq!(returns_result().unwrap(), 42);
         assert!(returns_error().is_err());
+    }
+
+    // Tool-related error tests
+
+    #[test]
+    fn test_tools_not_supported_error() {
+        let error = Error::ToolsNotSupported;
+        assert_eq!(error.code(), Code::BadRequest);
+        assert_eq!(error.status_code(), 400);
+        assert_eq!(
+            error.to_string(),
+            "the configured chat provider does not support tool calling"
+        );
+    }
+
+    #[test]
+    fn test_invalid_tool_schema_error() {
+        let error = Error::invalid_tool_schema("missing 'type' field in schema");
+        assert_eq!(error.code(), Code::BadRequest);
+        assert_eq!(error.status_code(), 400);
+        assert_eq!(
+            error.to_string(),
+            "invalid tool schema: missing 'type' field in schema"
+        );
+    }
+
+    #[test]
+    fn test_tool_call_parse_failed_error() {
+        let error = Error::tool_call_parse_failed("expected object, found string");
+        assert_eq!(error.code(), Code::Internal);
+        assert_eq!(error.status_code(), 500);
+        assert_eq!(
+            error.to_string(),
+            "failed to parse tool call arguments: expected object, found string"
+        );
+    }
+
+    #[test]
+    fn test_max_iterations_exceeded_error() {
+        let error = Error::max_iterations_exceeded(10);
+        assert_eq!(error.code(), Code::Internal);
+        assert_eq!(error.status_code(), 500);
+        assert_eq!(
+            error.to_string(),
+            "tool execution exceeded maximum iterations (10)"
+        );
+    }
+
+    #[test]
+    fn test_tool_execution_failed_error() {
+        let error = Error::tool_execution_failed("searchProducts", "database connection timeout");
+        assert_eq!(error.code(), Code::Internal);
+        assert_eq!(error.status_code(), 500);
+        assert_eq!(
+            error.to_string(),
+            "tool `searchProducts` execution failed: database connection timeout"
+        );
     }
 }

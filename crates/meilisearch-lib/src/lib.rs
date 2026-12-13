@@ -170,6 +170,12 @@ pub use tasks::{TaskError, TaskView};
 // Chat-related exports
 pub use chat::completions::{ChatChunk, ChatRequest, ChatResponse, Message, Role, Usage};
 pub use chat::config::{ChatConfig, ChatIndexConfig, ChatPrompts, ChatSearchParams, ChatSource};
+pub use chat::tools::{
+    convert_tools_to_anthropic, convert_tools_to_openai, format_tool_results_anthropic,
+    format_tool_results_openai, parse_anthropic_tool_calls, parse_openai_tool_calls,
+    AnthropicContentBlock, AnthropicTool, FnToolExecutor, Tool, ToolCall, ToolChoice, ToolExecutor,
+    ToolResult,
+};
 
 // Re-export useful types from meilisearch_types
 pub use meilisearch_types::tasks::{Kind as TaskKind, Status as TaskStatus};
@@ -177,6 +183,7 @@ pub use meilisearch_types::tasks::{Kind as TaskKind, Status as TaskStatus};
 // Settings types
 pub use indexes::settings::{Checked, SecretPolicy, SettingEmbeddingSettings, Unchecked};
 pub use meilisearch_types::milli::update::Setting;
+pub use meilisearch_types::milli::FilterableAttributesRule;
 pub use meilisearch_types::settings::Settings;
 
 /// Library version
